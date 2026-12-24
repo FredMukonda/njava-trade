@@ -143,4 +143,37 @@ check("world CGE: the loss from ending trade is the formula with inputs", near(r
 check("world CGE: with increasing returns the loss is larger, by the published formula", near(Data.col(w1.increasingReturns("all").tradeCosts("A B C", 900000).table(), "real_wage")[0], 100 * (Math.pow(ownA, 1 / (5 * 0.6 - 0.4)) - 1), 1e-3));
 check("world CGE: without inputs both kinds of competition agree", near(w1.valueAdded("all", 1).tradeCosts("A B", -10).welfare("A"), w1.valueAdded("all", 1).increasingReturns("all").tradeCosts("A B", -10).welfare("A"), 1e-7));
 check("world CGE: a free trade area helps its members and not the third", w1.tradeCosts("A B", -10).welfare("A") > 0 && w1.tradeCosts("A B", -10).welfare("C") < 0);
+// ----- output targets, poverty and the paper
+Cge aim = cg.specific("cap").balanced().target("farm=20", "productivity", 0);
+check("CGE: a target is reached, and the shock it finds gives the same economy", near(Data.col(aim.activityTable(), "output")[0], 20, 1e-7) && near(cg.specific("cap").balanced().productivity("farm", Data.col(aim.targetTable(), "needed")[0]).get("welfare"), aim.get("welfare"), 1e-7));
+Cge dug = cg.specific("cap").balanced().target("city=20", "cap", 0.5);
+check("CGE: capital from abroad reaches the target, sends profits out and balances", near(Data.col(dug.activityTable(), "output")[1], 20, 1e-7) && dug.get("profits_abroad") > 0 && near(dug.get("walras"), 0, 1e-9) && dug.get("welfare") < cg.specific("cap").balanced().target("city=20", "cap", 0).get("welfare"));
+check("CGE: a target by free capital is refused with a reason", err(() -> cg.target("city=20", "cap", 0)).contains("specific"));
+double[] fgt = Poverty.measures(new double[]{1, 3, 6, 10}, null, 4);
+check("poverty: rate, gap, severity and Gini by hand", near(fgt[0], 50, 1e-9) && near(fgt[1], 25, 1e-9) && near(fgt[2], 100 * (0.5625 + 0.0625) / 4, 1e-9) && near(fgt[3], 37.5, 1e-9));
+Poverty zm = Poverty.area("Rural", 59.9, 78.8, 37.5, 44.4).and("Urban", 40.1, 31.9, 10.6, 44);
+check("poverty: published figures repeated, national ones close", near(zm.get("headcount", "Rural"), 78.8, 0.02) && near(zm.get("gap", "Urban"), 10.6, 0.001) && near(zm.get("gini", "Rural"), 44.4, 0.001) && near(zm.get("headcount"), 60, 0.1) && near(zm.get("gap"), 26.8, 0.3) && near(zm.get("gini"), 50.7, 2));
+check("poverty: growth for all leaves the Gini alone", near(zm.grow(20).get("gini"), zm.get("gini"), 1e-9) && zm.grow(20).get("headcount") < zm.get("headcount"));
+Poverty give = zm.transfer(10, true, 100, 50, 0, 0, 0);
+check("poverty: a transfer paid by the richest keeps the mean", near(give.get("mean"), zm.get("mean"), 1e-9) && give.get("gini") < zm.get("gini") && near(zm.transfer(10, false, 50).get("mean"), zm.get("mean") + 5, 1e-9));
+Poverty few = Poverty.of(Table.create("p", DoubleColumn.create("c", 1, 3, 6, 10), StringColumn.create("place", "R", "R", "U", "U")), "c", 4, null, "place");
+double[] evs = Data.col(aim.householdTable(), "welfare_pct");
+check("poverty: the model's effects reach the persons", near(few.with(aim, "R=rural; U=urban").get("mean"), 100 * (4 * (1 + evs[0] / 100) + 16 * (1 + evs[1] / 100)) / 16, 1e-9));
+check("poverty: impossible figures are refused", err(() -> Poverty.area("X", 1, 50, 49.9, 10)).contains("No distribution") && err(() -> few.with(aim, "R=rural")).contains("U"));
+CgePaper pp = new CgePaper("A < B & 5%", "Me", "Here");
+pp.summary("Short.", "a, b", "C68");
+pp.heading("Method");
+pp.model(cg);
+pp.equation("P_{\\alpha} = \\frac{1}{N} \\sum_{i} (\\frac{z-y_{i}}{z})^{\\alpha}");
+pp.results("One", aim, "Two", dug);
+pp.poverty("Now", zm, "Then", zm.grow(10));
+String to = java.nio.file.Files.createTempDirectory("paper").toString();
+pp.save(to + "/p");
+pp.save(to + "/p");
+java.util.zip.ZipFile zf = new java.util.zip.ZipFile(to + "/p.docx");
+org.w3c.dom.Document dx = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(zf.getInputStream(zf.getEntry("word/document.xml")));
+check("paper: well-formed Word file with tables, figures and equations, and nothing is overwritten", dx.getElementsByTagName("w:tbl").getLength() == 6 && dx.getElementsByTagName("a:blip").getLength() == 2 && dx.getElementsByTagName("m:oMath").getLength() == 11 && new java.io.File(to + "/p_2.docx").exists());
+check("paper: LaTeX escapes signs", java.nio.file.Files.readString(java.nio.file.Path.of(to, "p.tex")).contains("A $<$ B \\& 5\\%"));
+check("paper: unknown signs in equations are explained", err(() -> { CgePaper b = new CgePaper("t", "a", "b"); b.equation("\\foo x"); b.save(to + "/q"); }).contains("does not know"));
+
 System.out.println(failed == 0 ? "All " + done + " checks passed." : failed + " of " + done + " checks FAILED.");

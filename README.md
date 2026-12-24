@@ -27,6 +27,8 @@ Trade.guide();                 // what there is
 | Gravity models: least squares and PPML, any fixed effects, clustered errors, RESET test | `Gravity`, `GravityFit` |
 | General equilibrium effects of agreements, borders and trade costs | `TradeGE` |
 | The whole economy of one country, from its social accounting matrix (CGE) | `Cge` |
+| Poverty and inequality behind a CGE model, growth, cash transfers | `Poverty` |
+| A research paper in Word and LaTeX from CGE results | `CgePaper` |
 | The world economy, many countries and sectors (CGE) | `WorldCge` |
 | A tariff cut by one importer: trade creation, diversion, duties, welfare (SMART) | `Smart` |
 | Tariff changes in a world market for one product (GSIM) | `Gsim` |
@@ -64,8 +66,8 @@ less than 0.01, which stops a little earlier; `asPublished()` repeats that proce
 
 ```java
 Cge zambia = Cge.nexus("IFPRI_SAM_ZMB_2021.csv", Cge.SECTORS);             // an IFPRI Nexus social accounting matrix
-Cge now = zambia.specific("fcap").fixedWage("flab-n flab-p").balanced();   // how the economy adjusts
-Cge r = now.worldPrice("metals", 10);
+Cge shortRun = zambia.specific("fcap").fixedWage("flab-n flab-p").balanced();   // how the economy adjusts
+Cge r = shortRun.worldPrice("metals", 10);
 r.summary();  r.activities();  r.households();  r.plot("exports");
 ```
 
@@ -74,6 +76,8 @@ households=...")` takes any other matrix, `Cge.read` reads one from csv and `Cge
 
 - **Changes**: `tariff`, `tariffs`, `quota` (with the tariff that does the same), `exportTax`, `salesTax`, `worldPrice`,
   `exportPrice`, `importPrice`, `productivity`, `supply`, `foreignSaving`. They can be chained.
+- **Output targets**: `target("mining=50", "fcap", 0.6)` raises output by 50% with new capital, of whose return 60% goes abroad;
+  `target("crops=20", "productivity", 0)` does it with better yields. `targetTable()` shows how much capital or productivity it takes.
 - **How the economy adjusts**: factors move freely (default), stay in their activity (`specific`), work at a fixed real wage
   (`fixedWage`), or grow until their return is back (`longRun`); investment is fixed (default), follows saving
   (`investmentFollowsSaving`) or shares gains and losses with households and government (`balanced`); lost revenue can be made
@@ -85,6 +89,23 @@ households=...")` takes any other matrix, `Cge.read` reads one from csv and `Cge
   supply, and the imported part passes through at world prices.
 - With all factors mobile, small sectors that export most of their output react very strongly. Use `specific("fcap")` or
   grouped sectors for price changes.
+
+### Poverty, inequality and a paper
+
+```java
+Poverty now = Poverty.area("Rural", 59.9, 78.8, 37.5, 44.4).and("Urban", 40.1, 31.9, 10.6, 44.0);   // people, poverty rate, gap, Gini
+Poverty then = now.grow(10).with(r, "Rural=hhd-r1 hhd-r2 hhd-r3 hhd-r4 hhd-r5; Urban=hhd-u1 hhd-u2 hhd-u3 hhd-u4 hhd-u5");
+Data.show(Poverty.compare("Now", now, "Then", then));
+
+CgePaper p = new CgePaper("Copper prices and poverty in Zambia", "My name", "My university");
+p.heading("Data");     p.data(zambia);              // tables of the base year
+p.heading("Model");    p.model(shortRun);           // equations, closure, elasticities
+p.heading("Results");  p.results("Copper +10%", r); p.poverty("Now", now, "Then", then);
+p.save("output/paper");                             // paper.docx and paper.tex
+```
+
+`Poverty.area` fits a distribution that has exactly the published poverty rate, poverty gap and Gini; `Poverty.of` takes a survey
+instead. The examples `trade_grow_zambia` and `trade_grow_zambia_paper` study the eight targets of Zambia's Grow Zambia Agenda.
 
 ## The world economy
 

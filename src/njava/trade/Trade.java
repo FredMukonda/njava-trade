@@ -199,6 +199,8 @@ public final class Trade {
                 {"General equilibrium", "fit.baseline().scenario(\"RTA=0 within CAN USA MEX\")"},
                 {"Whole economy (CGE)", "Cge.nexus(samFile, Cge.SECTORS).worldPrice(\"metals\", 10).summary()"},
                 {"World CGE, many sectors", "WorldCge.of(trade, gdp).tradeCosts(\"SADC\", -10).summary()"},
+                {"Poverty and inequality", "Poverty.area(\"Rural\", 60, 78.8, 37.5, 44.4).with(cge, groups).summary()"},
+                {"A paper from CGE results", "CgePaper p = new CgePaper(title, author, place); p.results(\"One\", r)"},
                 {"Trade costs from trade", "Gravity.of(table).tradeCosts(sigma)"},
                 {"Tariff cut, one importer", "Smart.of(table).cut(\"SADC\", 0): creation, diversion, duties, welfare"},
                 {"Tariff cut, world market", "Gsim.of(table).free(\"EU CHN\"): prices, trade, welfare by country"},

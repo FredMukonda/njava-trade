@@ -42,6 +42,8 @@ public final class Cge {
     private double frisch = 0;                               // 0: Cobb-Douglas
     // scenario
     private double[] tm, te, tq, taN, pwm, pwe, prod, fs, quota;
+    private double[] aim, abroad;                            // wanted output as a ratio to the base year (NaN: none), and the foreign share in the return on added capital
+    private int[] aimBy;                                     // -1 productivity, else the factor whose stock grows
     private double fsav, numeraire = 1;
     private int[] fMode;                                     // 0 mobile, 1 specific to each activity, 2 fixed real wage, 3 long run
     private boolean saveDriven, fixedRate, balanced;
@@ -287,7 +289,7 @@ public final class Cge {
         gRow = cell(t, row, gov); rGov = cell(t, gov, row); gsav0 = cell(t, si, gov); fsav0 = cell(t, si, row);
         for (double v : I) inv0 += v;
         sArm = fill(nc, 2); sCet = fill(nc, 2); sVa = fill(na, 0.8); eta = fill(nc, 1);
-        tm = tm0.clone(); te = te0.clone(); tq = tq0.clone(); taN = ta.clone(); pwm = fill(nc, 1); pwe = fill(nc, 1); prod = fill(na, 1); fs = fill(nf, 1); quota = fill(nc, Double.NaN); fsav = fsav0; fMode = new int[nf];
+        tm = tm0.clone(); te = te0.clone(); tq = tq0.clone(); taN = ta.clone(); pwm = fill(nc, 1); pwe = fill(nc, 1); prod = fill(na, 1); fs = fill(nf, 1); quota = fill(nc, Double.NaN); aim = fill(na, Double.NaN); abroad = new double[na]; aimBy = new int[na]; fsav = fsav0; fMode = new int[nf];
         return this;
     }
 
@@ -311,7 +313,7 @@ public final class Cge {
         g.A = A; g.C = C; g.F = F; g.H = H; g.nh = nh; g.make = make; g.io = io; g.va = va; g.mg = mg; g.xm = xm; g.Eb = Eb; g.R0 = R0; g.rm = rm; g.ms = ms; g.up = up; g.cons = cons; g.dist = dist; g.pay = pay; g.ta = ta; g.tm0 = tm0; g.te0 = te0; g.tq0 = tq0; g.M0 = M0; g.E0 = E0; g.D0 = D0; g.X0 = X0; g.Q0 = Q0; g.QA0 = QA0; g.G = G; g.I = I; g.FS = FS;
         g.fGov = fGov; g.fRow = fRow; g.rTf = rTf; g.dtax = dtax; g.sav = sav; g.hGov = hGov; g.hRow = hRow; g.gTr = gTr; g.rTr = rTr; g.Y0 = Y0; g.gRow = gRow; g.rGov = rGov; g.fsav0 = fsav0; g.gsav0 = gsav0; g.inv0 = inv0; g.frisch = frisch;
         g.sArm = sArm.clone(); g.sCet = sCet.clone(); g.sVa = sVa.clone(); g.eta = eta.clone();
-        g.tm = tm.clone(); g.te = te.clone(); g.tq = tq.clone(); g.taN = taN.clone(); g.pwm = pwm.clone(); g.pwe = pwe.clone(); g.prod = prod.clone(); g.fs = fs.clone(); g.quota = quota.clone(); g.fsav = fsav; g.numeraire = numeraire;
+        g.tm = tm.clone(); g.te = te.clone(); g.tq = tq.clone(); g.taN = taN.clone(); g.pwm = pwm.clone(); g.pwe = pwe.clone(); g.prod = prod.clone(); g.fs = fs.clone(); g.quota = quota.clone(); g.aim = aim.clone(); g.aimBy = aimBy.clone(); g.abroad = abroad.clone(); g.fsav = fsav; g.numeraire = numeraire;
         g.fMode = fMode.clone(); g.saveDriven = saveDriven; g.balanced = balanced; g.fixedRate = fixedRate; g.replace = replace; g.what = what; g.closure = closure;
         return g;
     }
@@ -404,6 +406,39 @@ public final class Cge {
     /** The supply of a factor changed by a percentage. */
     public Cge supply(String factors, double percent) { Cge g = copy(); for (int f : pick(F, factors, "factor")) g.fs[f] *= 1 + percent / 100; return g.say("supply of " + factors + " " + sg(percent)); }
 
+    /**
+     * Output targets: some activities reach an output, in % above the base year, and the model finds what that takes.
+     * by is "productivity" (better yields, for free) or a factor that is {@link #specific}, such as "fcap": investors then build up its
+     * stock in these activities. foreignShare (0 to 1) of the return on the added stock leaves the country. {@link #targetTable} shows
+     * how much productivity or capital the target takes. Nobody at home pays for the added capital, so gains are an upper bound.
+     * <pre>  m.specific("fcap").target("mine=150 metl=150", "fcap", 0.6).target("maiz=50", "productivity", 0)  </pre>
+     */
+    public Cge target(String outputs, String by, double foreignShare) {
+        if (!(foreignShare >= 0 && foreignShare <= 1)) throw new IllegalArgumentException("foreignShare is between 0 and 1.");
+        Cge g = copy();
+        int f = by.equalsIgnoreCase("productivity") ? -1 : pick(F, by, "factor")[0];
+        if (f >= 0 && fMode[f] != 1) throw new IllegalArgumentException("First hold " + F[f] + " in its activities: specific(\"" + F[f] + "\").");
+        for (String p : Cols.words(outputs)) {
+            String[] kv = p.split("=");
+            if (kv.length != 2) throw new IllegalArgumentException("Write targets like \"mine=150 metl=150\".");
+            double v = Double.parseDouble(kv[1]);
+            if (!(v > -100)) throw new IllegalArgumentException("Output cannot fall by 100% or more.");
+            for (int j : pick(A, kv[0], "activity")) { if (f >= 0 && !(va[f][j] > 0)) throw new IllegalArgumentException(A[j] + " uses no " + F[f] + "."); g.aim[j] = 1 + v / 100; g.aimBy[j] = f; g.abroad[j] = f < 0 ? 0 : foreignShare; }
+        }
+        StringBuilder t = new StringBuilder();
+        for (String p : Cols.words(outputs)) t.append(t.length() > 0 ? ", " : "").append(p, 0, p.indexOf('=')).append(' ').append(sg(Double.parseDouble(p.substring(p.indexOf('=') + 1))));
+        return g.say("output of " + t + " by " + by);
+    }
+
+    /** The targets set with {@link #target}: activity, output (%), by, and needed: the change in productivity or in the capital stock (%) that reaches it. */
+    public Table targetTable() {
+        solve();
+        StringColumn a = StringColumn.create("activity"), b = StringColumn.create("by");
+        DoubleColumn o = DoubleColumn.create("output"), n = DoubleColumn.create("needed");
+        for (int j = 0; j < A.length; j++) if (!Double.isNaN(aim[j])) { a.append(A[j]); b.append(aimBy[j] < 0 ? "productivity" : F[aimBy[j]]); o.append(100 * (aim[j] - 1)); n.append(100 * (sol.push[j] - 1)); }
+        return Cols.nice(Table.create("Output targets, %", a, o, b, n));
+    }
+
     /** Foreign saving (loans and aid that pay for a trade deficit) changed by an amount, in the units of the SAM. */
     public Cge foreignSaving(double amount) { Cge g = copy(); g.fsav += amount; return g.say("foreign saving " + (amount >= 0 ? "+" : "") + Out.f(amount, 1)); }
 
@@ -417,8 +452,8 @@ public final class Cge {
     private static final class Sol {
         double[] pd, qa, px, pq, pm, pe, qd, qm, qe, qx, qq, y, eh, ls;
         double[][] w, fd, ch;
-        double e, cpi, pinv, iadj, gadj, adj, tax, fsav, gsav, grev, duty, walras, qtFactor;
-        double[] tm;
+        double e, cpi, pinv, iadj, gadj, adj, tax, fsav, gsav, grev, duty, walras, profits;
+        double[] tm, push;
     }
 
     private double ces(double[] th, double[] p, double s) {
@@ -428,7 +463,7 @@ public final class Cge {
         return Math.pow(v, 1 / (1 - s));
     }
 
-    private int size() { int k = C.length + A.length + 2 + (balanced ? 2 : 0) + (replace.isEmpty() ? 0 : 1); for (int m : fMode) k += m == 1 ? A.length : 1; for (double q : quota) if (!Double.isNaN(q)) k++; return k; }
+    private int size() { int k = C.length + A.length + 2 + (balanced ? 2 : 0) + (replace.isEmpty() ? 0 : 1); for (int m : fMode) k += m == 1 ? A.length : 1; for (double q : quota) if (!Double.isNaN(q)) k++; for (double q : aim) if (!Double.isNaN(q)) k++; return k; }
 
     /** Everything that follows from the unknowns x; r receives what is left over in each market. s moves the shock from 0 to 1. */
     private Sol eval(double[] x, double[] r, Cge from, double s) {
@@ -449,6 +484,8 @@ public final class Cge {
         o.tm = tmS;
         double[] qv = new double[nc];
         for (int i = 0; i < nc; i++) if (!Double.isNaN(quota[i])) o.tm[i] = x[k++];
+        o.push = fill(na, 1);
+        for (int j = 0; j < na; j++) if (!Double.isNaN(aim[j])) { o.push[j] = Math.exp(x[k++]); if (aimBy[j] < 0) pr[j] *= o.push[j]; }
         // prices of goods
         o.pm = new double[nc]; o.pe = new double[nc]; o.px = new double[nc]; double[] pb = new double[nc]; o.pq = new double[nc];
         for (int i = 0; i < nc; i++) {
@@ -502,7 +539,10 @@ public final class Cge {
         double gov = rGov * o.e;
         double rowOut = 0;
         for (int f = 0; f < nf; f++) {
-            for (int j = 0; j < na; j++) yf[f] += o.w[f][j] * o.fd[f][j];
+            for (int j = 0; j < na; j++) {
+                yf[f] += o.w[f][j] * o.fd[f][j];
+                if (abroad[j] > 0 && aimBy[j] == f && !Double.isNaN(aim[j])) { double out = abroad[j] * o.w[f][j] * o.fd[f][j] * Math.max(0, 1 - 1 / o.push[j]); yf[f] -= out; rowOut += out; o.profits += out; }
+            }
             yf[f] += rTf[f] * o.e;
             for (int h = 0; h < m; h++) yb[h] += dist[f][h] * yf[f];
             gov += fGov[f] * yf[f]; rowOut += fRow[f] * yf[f];
@@ -561,7 +601,7 @@ public final class Cge {
             double q = 0; for (int j = 0; j < na; j++) q += o.fd[f][j];
             o.ls[f] = q;
             switch (fMode[f]) {
-                case 1 -> { for (int j = 0; j < na; j++) r[z++] = va[f][j] > 0 ? o.fd[f][j] / va[f][j] - sup[f] : x[z - 1]; }
+                case 1 -> { for (int j = 0; j < na; j++) r[z++] = va[f][j] > 0 ? o.fd[f][j] / va[f][j] / (aimBy[j] == f && !Double.isNaN(aim[j]) ? o.push[j] : 1) - sup[f] : x[z - 1]; }
                 case 2 -> r[z++] = o.w[f][0] / o.cpi - 1;
                 case 3 -> r[z++] = o.w[f][0] / o.pinv - 1;
                 default -> r[z++] = q / FS[f] - sup[f];
@@ -579,6 +619,7 @@ public final class Cge {
         }
         if (!replace.isEmpty()) r[z++] = (o.gsav / o.cpi - gsav0) / gdp;
         for (int i = 0; i < nc; i++) if (!Double.isNaN(quota[i])) r[z++] = (o.qm[i] + R0[i]) / (M0[i] + R0[i]) - (1 + s * (quota[i] - 1));
+        for (int j = 0; j < na; j++) if (!Double.isNaN(aim[j])) r[z++] = Math.log(o.qa[j] / QA0[j]) - s * Math.log(aim[j]);
         o.walras = (hs + o.gsav + o.e * o.fsav - o.iadj * pi) / gdp;
         return o;
     }
@@ -596,7 +637,7 @@ public final class Cge {
         return new double[][]{g, b};
     }
 
-    private Cge start() { Cge g = copy(); g.tm = tm0.clone(); g.te = te0.clone(); g.tq = tq0.clone(); g.taN = ta.clone(); g.pwm = fill(C.length, 1); g.pwe = fill(C.length, 1); g.prod = fill(A.length, 1); g.fs = fill(F.length, 1); g.quota = fill(C.length, Double.NaN); g.fsav = fsav0; return g; }
+    private Cge start() { Cge g = copy(); g.tm = tm0.clone(); g.te = te0.clone(); g.tq = tq0.clone(); g.taN = ta.clone(); g.pwm = fill(C.length, 1); g.pwe = fill(C.length, 1); g.prod = fill(A.length, 1); g.fs = fill(F.length, 1); g.quota = fill(C.length, Double.NaN); g.aim = fill(A.length, Double.NaN); g.abroad = new double[A.length]; g.fsav = fsav0; return g; }
 
     private void solve() {
         if (sol != null) return;
@@ -649,7 +690,8 @@ public final class Cge {
 
     /**
      * One number: change in %, of real_gdp, consumption (real, households), investment, government, exports, imports (volumes), exchange_rate, tariff_revenue,
-     * revenue; welfare is the equivalent variation in % of household consumption and welfare_value the same in the units of the SAM.
+     * revenue; welfare is the equivalent variation in % of household consumption and welfare_value the same in the units of the SAM;
+     * profits_abroad is what {@link #target} sends abroad, in % of base GDP.
      */
     public double get(String what) {
         solve();
@@ -662,8 +704,8 @@ public final class Cge {
             case "consumption" -> 100 * (c1 / c0 - 1); case "investment" -> 100 * (o.iadj - 1); case "government" -> 100 * (o.gadj - 1);
             case "exports" -> 100 * (e1 / e0 - 1); case "imports" -> 100 * (m1 / m0 - 1);
             case "exchange_rate" -> 100 * (o.e / o.cpi - 1); case "tariff_revenue" -> base.duty == 0 ? Double.NaN : 100 * (o.duty / o.cpi / base.duty - 1);
-            case "revenue" -> 100 * (o.grev / o.cpi / base.grev - 1); case "welfare" -> 100 * ev / c0; case "welfare_value" -> ev; case "walras" -> o.walras;
-            default -> throw new IllegalArgumentException("No \"" + what + "\". Choose from: real_gdp consumption investment government exports imports exchange_rate tariff_revenue revenue welfare welfare_value.");
+            case "revenue" -> 100 * (o.grev / o.cpi / base.grev - 1); case "welfare" -> 100 * ev / c0; case "welfare_value" -> ev; case "walras" -> o.walras; case "profits_abroad" -> 100 * o.profits / o.cpi / (c0 + g + inv0 + e0 - m0);
+            default -> throw new IllegalArgumentException("No \"" + what + "\". Choose from: real_gdp consumption investment government exports imports exchange_rate tariff_revenue revenue welfare welfare_value profits_abroad.");
         };
     }
 
@@ -767,6 +809,37 @@ public final class Cge {
         System.out.println("Base year repeated: largest gap " + String.format(Locale.US, "%.1e", gap) + ". Doubling all prices changes nothing real: difference " + String.format(Locale.US, "%.1e", d) + ". " + (ok ? "The model is consistent." : "The model is NOT consistent."));
         return ok;
     }
+
+    /** The base year by good, %: share of output, exports and imports, the share of output exported, the share of home use imported, and the tariff. */
+    public Table structureTable() {
+        int n = C.length;
+        double x = 0, e = 0, m = 0;
+        for (int i = 0; i < n; i++) { x += X0[i]; e += E0[i] + R0[i] * (1 + rm[i]); m += M0[i] + R0[i]; }
+        double[][] v = new double[6][n];
+        for (int i = 0; i < n; i++) { v[0][i] = 100 * X0[i] / x; v[1][i] = 100 * (E0[i] + R0[i] * (1 + rm[i])) / e; v[2][i] = 100 * (M0[i] + R0[i]) / m; v[3][i] = X0[i] > 0 ? 100 * Eb[i] / X0[i] : Double.NaN; v[4][i] = Q0[i] > 0 ? 100 * M0[i] * (1 + tm0[i]) / Q0[i] : Double.NaN; v[5][i] = 100 * tm0[i]; }
+        Table t = Table.create("The base year by good, %", StringColumn.create("good", C));
+        String[] h = {"output", "exports", "imports", "exported", "imported", "tariff"};
+        for (int k = 0; k < 6; k++) t.addColumns(DoubleColumn.create(h[k], v[k]));
+        return Cols.nice(t);
+    }
+
+    /** Where households' income comes from, %: one column per factor, then enterprises and transfers (with abroad). */
+    public Table incomeTable() {
+        Table t = Table.create("Income of households, %", StringColumn.create("household", Arrays.copyOf(H, nh)));
+        double[] rest = fill(nh, 100), ent = new double[nh];
+        for (int f = 0; f < F.length; f++) { double[] v = new double[nh]; for (int h = 0; h < nh; h++) { v[h] = 100 * dist[f][h] * (FS[f] + rTf[f]) / Y0[h]; rest[h] -= v[h]; } t.addColumns(DoubleColumn.create(F[f], v)); }
+        if (H.length > nh) { for (int h = 0; h < nh; h++) { for (int k = nh; k < H.length; k++) ent[h] += 100 * pay[k][h] * Y0[k] / Y0[h]; rest[h] -= ent[h]; } t.addColumns(DoubleColumn.create("enterprises", ent)); }
+        t.addColumns(DoubleColumn.create("transfers", rest));
+        return Cols.nice(t);
+    }
+
+    // for CgePaper
+    double[] totals() { double c = 0, g = 0, e = 0, m = 0; for (int i = 0; i < C.length; i++) { e += E0[i] + R0[i] * (1 + rm[i]); m += M0[i] + R0[i]; g += G[i]; for (int h = 0; h < H.length; h++) c += cons[i][h]; } return new double[]{c, inv0, g, e, m, c + inv0 + g + e - m}; }
+    int[] sizes() { return new int[]{A.length, C.length, F.length, nh}; }
+    String closureText() { return closure; }
+    double[][] elasticities() { return new double[][]{range(sArm), range(sCet), range(sVa)}; }
+    private static double[] range(double[] v) { return new double[]{Arrays.stream(v).min().orElse(0), Arrays.stream(v).max().orElse(0)}; }
+    boolean cobbDouglas() { return frisch == 0; }
 
     /** Prints the economy of the base year: structure by good, tariffs and the main totals. */
     public void describe() {
