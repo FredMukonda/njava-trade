@@ -1,0 +1,9 @@
+    (trade economics: package njava.trade. Trade.guide() lists the tools)
+    Trade.folder("Trade Economics using Njava");   Table t = Trade.read("Chapter1Application3.dta")     Stata, csv or Excel
+    Table b = Trade.bilateral("SADC KEN CHN CHE", 2015, 2023)          trade, GDP, distance, border, language (UNCTAD, World Bank)
+    Gravity g = Gravity.of(b).agreement("SADC", "SADC", 2008);   g.describe()
+    GravityFit m = g.ppml("ln(DIST) CNTG LANG CLNY SADC", "exporter-year importer-year");   m.summary();   m.percent("SADC")
+    TradeGE r = m.baseline().scenario("cost=-10 within SADC");   r.summary();   r.plot()      (needs trade inside countries: g.domestic)
+    Exports x = Exports.of(Trade.exports("ZMB ZAF COD CHL", 2015, 2023));   x.advantage("ZMB");   x.concentration();   x.growth("ZMB", 2015, 2023)
+    Smart.of(Trade.importsFrom("ZMB", "781", 2023, 25)).elasticities(-1.2, 1.5).cut("SADC", 0).summary()
+    Gsim.of(t).free("EU CHN").summary()          Tariffs.of(t).summary()          Households.of(survey, "income", null).price(10, "sold", "bought")

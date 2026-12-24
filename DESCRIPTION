@@ -1,0 +1,9 @@
+Package: trade
+Version: 1.0.0
+Title: Trade economics: gravity models, general equilibrium, tariffs, SMART and GSIM simulations, export indicators
+Description: The methods of the UNCTAD and WTO guides to trade policy analysis in pure Java. Gravity models by OLS and PPML with any fixed effects and clustered standard errors, general equilibrium effects of trade policy, revealed comparative advantage and other export indicators, tariff profiles and effective protection, the SMART and GSIM partial equilibrium models, effects on households, distances and borders for all countries, and a reader for Stata files. Works with your own data sets and with live data from the unctad and wdi packages.
+Author: NJava project
+NJava: >= 2.0.0
+Depends: unctad, wdi
+Main: njava.trade.Trade
+URL: https://github.com/FredMukonda/njava-trade
