@@ -26,11 +26,11 @@ Trade.guide();                 // what there is
 | Tariff averages, peaks, bound rates, Swiss formula, effective protection, restrictiveness | `Tariffs` |
 | Gravity models: least squares and PPML, any fixed effects, clustered errors, RESET test | `Gravity`, `GravityFit` |
 | General equilibrium effects of agreements, borders and trade costs | `TradeGE` |
+| The whole economy of one country, from its social accounting matrix (CGE) | `Cge` |
+| The world economy, many countries and sectors (CGE) | `WorldCge` |
 | A tariff cut by one importer: trade creation, diversion, duties, welfare (SMART) | `Smart` |
 | Tariff changes in a world market for one product (GSIM) | `Gsim` |
 | Who gains and loses at home from price and wage changes | `Households` |
-
-The computable general equilibrium models of the Practical Guide's chapter 5 are described there but not built here.
 
 ## A gravity model in five lines
 
@@ -60,6 +60,43 @@ A scenario sets a variable (`border=0`, `RTA=1 from ZMB to KEN`, `TARIFF*0.5`) o
 The package solves the market-clearing equations exactly. The guide's Stata code repeats an estimation until prices change by
 less than 0.01, which stops a little earlier; `asPublished()` repeats that procedure.
 
+## The whole economy of one country
+
+```java
+Cge zambia = Cge.nexus("IFPRI_SAM_ZMB_2021.csv", Cge.SECTORS);             // an IFPRI Nexus social accounting matrix
+Cge now = zambia.specific("fcap").fixedWage("flab-n flab-p").balanced();   // how the economy adjusts
+Cge r = now.worldPrice("metals", 10);
+r.summary();  r.activities();  r.households();  r.plot("exports");
+```
+
+`Cge.nexus` reads the matrices of IFPRI's Nexus project, which exist for many countries. `Cge.of(table, "sectors=...; factors=...;
+households=...")` takes any other matrix, `Cge.read` reads one from csv and `Cge.balance` closes small gaps.
+
+- **Changes**: `tariff`, `tariffs`, `quota` (with the tariff that does the same), `exportTax`, `salesTax`, `worldPrice`,
+  `exportPrice`, `importPrice`, `productivity`, `supply`, `foreignSaving`. They can be chained.
+- **How the economy adjusts**: factors move freely (default), stay in their activity (`specific`), work at a fixed real wage
+  (`fixedWage`), or grow until their return is back (`longRun`); investment is fixed (default), follows saving
+  (`investmentFollowsSaving`) or shares gains and losses with households and government (`balanced`); lost revenue can be made
+  up (`replaceRevenue`). The choice matters as much as the elasticities, so try more than one.
+- **Year by year**: `path("fcap", 10, 3, 1)` lets investment build capital for ten years, with and without the policy.
+- **Elasticities** are not in a social accounting matrix. The defaults (2 for trade, 0.8 between factors) are conventions, not
+  estimates: set your own with `trade`, `factors` and `demand`.
+- When a country exports more of a good than it makes, exports are taken to hold home goods and imports in the proportion of
+  supply, and the imported part passes through at world prices.
+- With all factors mobile, small sectors that export most of their output react very strongly. Use `specific("fcap")` or
+  grouped sectors for price changes.
+
+## The world economy
+
+```java
+WorldCge w = WorldCge.of(trade, gdp).elasticity("goods", 5).valueAdded("goods", 0.5);
+w.tradeCosts("SADC", -10).summary();
+w.tariffs("ZMB", "all", 10).country("ZMB");
+```
+
+`trade` has exporter, importer and trade, with each country's sales to itself, and if known sector and tariff (%). Goods are
+made with labour and inputs from all sectors, tariffs pay into income, and `increasingReturns` adds firms that enter and leave.
+
 ## Your own files
 
 ```java
@@ -81,6 +118,11 @@ publishers offer them for download with the books, for example at
   for all 69 countries to within 0.0001 percentage points. The exact solution differs from them by up to 0.6 points in real GDP.
 - Practical Guide: the worked examples of tables 1.3, 1.4, 1.5, 2.1 and 2.3.
 - General equilibrium also satisfies the welfare formula of Arkolakis, Costinot and Rodriguez-Clare.
+- `Cge`: repeats its matrix exactly, has no money illusion, and saving equals investment without being imposed. A second program,
+  written separately in Python, gives the same welfare, output, wages and household effects for Zambia to four decimals. A quota
+  does the same as its tariff, and small tariffs cost next to nothing in an economy without other distortions.
+- `WorldCge`: the loss from ending trade follows the published formulas (with inputs, with constant and with increasing
+  returns), and a second program in Python gives the same welfare effects of a tariff cut with two sectors and inputs.
 - SMART and GSIM: the guide prints no complete example, so they are checked against their formulas and properties (markets
   clear, diversion adds up to zero). In GSIM the consumer gain is minus the area under demand for price rises and falls alike;
   the guide's printed formula has the wrong sign on the triangle when prices rise.
@@ -94,13 +136,18 @@ publishers offer them for download with the books, for example at
   weighted by population. Languages and colonial ties are this package's own list.
 - UNCTAD's trade matrix fills gaps with estimates, and `Trade.output` is a rough figure: use gross output if you have it.
 
-This package is not endorsed by UNCTAD, the WTO or the World Bank.
+- Social accounting matrices are not part of this package. IFPRI offers its Nexus matrices for download; cite them.
+
+This package is not endorsed by UNCTAD, the WTO, the World Bank or IFPRI.
 
 ## Examples
 
 - `trade_gravity`: the guide's gravity models, trade agreements and the distance puzzle (needs the guide's data)
 - `trade_equilibrium`: a world without borders, and NAFTA (needs the guide's data)
 - `trade_zambia_gravity`: 70 countries with live data, SADC and COMESA, a cut in trade costs
+- `trade_cge_zambia`: copper prices, tariffs, harvests, a quota and ten years ahead in an economy-wide model of Zambia (needs
+  IFPRI's matrix for 2021)
+- `trade_cge_world`: trade inside SADC and a Zambian tariff in a world model of 64 countries, live data
 - `trade_zambia_exports`: comparative advantage, concentration, new products and matching importers, live data
 - `trade_tariffs`: effective protection, SMART, GSIM and households
 

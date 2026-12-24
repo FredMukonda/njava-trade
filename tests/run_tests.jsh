@@ -100,4 +100,47 @@ check("GSIM: every exporter's market clears", near(vol / val, gs.get("B", "expor
 check("GSIM: elastic supply holds world prices", near(Gsim.of(w).elasticities(-1.25, 1e8, 5).free("A B").get("B", "price"), 0, 1e-5));
 Households h = Households.of(Table.create("h", DoubleColumn.create("income", 1, 2), DoubleColumn.create("sold", 0.3, 0), DoubleColumn.create("bought", 0.1, 0.2), DoubleColumn.create("labour", 0, 0.5)), "income", null).price(10, "sold", "bought").wage(2, "labour");
 check("households: first-order effects", near(h.effect()[0], 2, 1e-9) && near(h.effect()[1], -1, 1e-9));
+// ----- economy-wide models
+String[] acc = {"farm", "city", "work", "cap", "rural", "urban", "gov", "tar", "sales", "s-i", "row"};
+double[][] raw = {
+    {10, 30, 0, 0, 25, 40, 2, 0, 0, 5, 30}, {20, 60, 0, 0, 20, 90, 40, 0, 0, 60, 40}, {40, 90, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {30, 80, 0, 0, 0, 0, 0, 0, 0, 0, 2},
+    {0, 0, 45, 15, 0, 0, 4, 0, 0, 0, 1}, {0, 0, 85, 80, 0, 0, 6, 0, 0, 0, 3}, {0, 0, 0, 5, 3, 20, 0, 12, 20, 0, 6}, {3, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {5, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 12, 30, 10, 0, 0, 0, 20}, {15, 75, 0, 10, 0, 2, 2, 0, 0, 0, 0}};
+Table rough = Table.create("sam", StringColumn.create("account", acc));
+for (int j = 0; j < 11; j++) { int jj = j; rough.addColumns(DoubleColumn.create(acc[j], IntStream.range(0, 11).mapToDouble(i -> raw[i][jj]).toArray())); }
+Table sm2 = Cge.balance(rough);
+double gapSam = 0;
+for (int i = 0; i < 11; i++) { double r = 0; for (int j = 0; j < 11; j++) r += Data.col(sm2, acc[j])[i]; gapSam = Math.max(gapSam, Math.abs(r - Arrays.stream(Data.col(sm2, acc[i])).sum())); }
+check("SAM: receipts equal payments after balancing", gapSam < 1e-8);
+Cge cg = Cge.of(sm2, "sectors=farm city; factors=work cap; households=rural urban");
+check("CGE repeats its SAM and has no money illusion", cg.check() && cg.specific("cap").fixedWage("work").balanced().check() && cg.longRun("cap").replaceRevenue("income").check());
+check("CGE: saving equals investment after a shock, though it is not imposed", near(cg.tariffs(-100).worldPrice("farm", 10).get("walras"), 0, 1e-9));
+check("CGE: nothing changes without a shock", near(cg.tariffs(0).get("welfare"), 0, 1e-9) && near(cg.quota("city", 100).get("welfare"), 0, 1e-9));
+Cge lim = cg.quota("city", 80);
+double same = Data.col(lim.sectorTable(), "tariff")[1];
+check("CGE: a quota does the same as its tariff", near(cg.tariff("city", same).get("welfare"), lim.get("welfare"), 1e-7));
+raw[8][0] = 0;
+raw[8][1] = 0;
+raw[6][8] = 0;
+raw[7][0] = 0;
+raw[7][1] = 0;
+raw[6][7] = 0;                                    // no taxes on goods
+raw[10][3] = 0;
+raw[10][5] = 0;                                   // and no incomes that leave the country
+Table rough2 = Table.create("sam", StringColumn.create("account", acc));
+for (int j = 0; j < 11; j++) { int jj = j; rough2.addColumns(DoubleColumn.create(acc[j], IntStream.range(0, 11).mapToDouble(i -> raw[i][jj]).toArray())); }
+Cge clean = Cge.of(Cge.balance(rough2), "sectors=farm city; factors=work cap; households=rural urban");
+check("CGE: a small tariff in an undistorted small economy costs about nothing, a large one much more", Math.abs(clean.tariff("city", 1).get("welfare") - clean.get("welfare")) < 0.002 * Math.abs(clean.tariff("city", 50).get("welfare") - clean.get("welfare")));
+check("CGE: the dollar value of a gift from abroad reaches the households", near(clean.foreignSaving(1).get("welfare_value") - clean.get("welfare_value"), 1, 0.1));
+check("CGE: a fixed real wage raises the effect of better export prices", cg.fixedWage("work").exportPrice("farm", 10).get("real_gdp") > cg.exportPrice("farm", 10).get("real_gdp"));
+Table yr = cg.tariffs(-100).path("cap", 3, 2, 1);
+check("CGE year by year: 4 rows, and the first is the static model", yr.rowCount() == 4 && near(Data.col(yr, "welfare_change")[0], cg.balanced().tariffs(-100).get("welfare"), 1e-6));
+Table wt = Table.create("w", StringColumn.create("exporter", "A", "A", "A", "B", "B", "B", "C", "C", "C"), StringColumn.create("importer", "A", "B", "C", "A", "B", "C", "A", "B", "C"), DoubleColumn.create("trade", 100, 20, 10, 20, 200, 25, 10, 25, 150));
+WorldCge w1 = WorldCge.of(wt).elasticity("all", 5).valueAdded("all", 0.6);
+double[] rw = Data.col(w1.tradeCosts("A B C", 900000).table(), "real_wage");
+double ownA = 100.0 / 130;
+check("world CGE: the loss from ending trade is the formula with inputs", near(rw[0], 100 * (Math.pow(ownA, 1 / (5 * 0.6)) - 1), 1e-3));
+check("world CGE: with increasing returns the loss is larger, by the published formula", near(Data.col(w1.increasingReturns("all").tradeCosts("A B C", 900000).table(), "real_wage")[0], 100 * (Math.pow(ownA, 1 / (5 * 0.6 - 0.4)) - 1), 1e-3));
+check("world CGE: without inputs both kinds of competition agree", near(w1.valueAdded("all", 1).tradeCosts("A B", -10).welfare("A"), w1.valueAdded("all", 1).increasingReturns("all").tradeCosts("A B", -10).welfare("A"), 1e-7));
+check("world CGE: a free trade area helps its members and not the third", w1.tradeCosts("A B", -10).welfare("A") > 0 && w1.tradeCosts("A B", -10).welfare("C") < 0);
 System.out.println(failed == 0 ? "All " + done + " checks passed." : failed + " of " + done + " checks FAILED.");
